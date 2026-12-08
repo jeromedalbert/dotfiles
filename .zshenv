@@ -475,9 +475,9 @@ gback() {
   if [[ $last_commit_message == 'current work' ]]; then grh^; fi
   unset last_commit_message
 }
-alias gcurr='gaacm "current work"'
-alias wip='gcurr'
-alias gwip='gcurr'
+alias gwip='gaacm "wip"'
+alias wip='gwip'
+alias gcurr='gwip'
 alias gcur=gcurr
 grebase() {
   local branch=${1:-$(git-main-branch)}
@@ -1074,9 +1074,10 @@ cursor() {
   (/Applications/Cursor.app/Contents/MacOS/Cursor "$@" > /dev/null 2>&1 &)
 }
 alias cu.='cursor .'
-codex() { open "codex://new?path=$@" }
-cd.() { codex $PWD }
-alias c.=cd.
+codex-open() { open "codex://new?path=$@" }
+cd.() { codex-open $PWD }
+# alias c.=cd.
+alias c.=cu.
 alias zzz='pmset sleepnow'
 alias say_good='say -v Good ooooooooooooooooooooooooooooooooooooooooooooooooooo'
 alias say_bad='say -v Bad ooooooooooooooooooooooooooooooooooooooooooooooooooo'

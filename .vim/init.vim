@@ -528,8 +528,9 @@ noremap <silent> <cr> :call ReplayLastMacro()<cr>
 
 noremap <silent> cu. :call OpenCursor()<cr>
 noremap <silent> <leader>C :call OpenVisibleBuffersInCursor()<cr>
-noremap <silent> c. :call OpenCodex()<cr>
-xnoremap <silent> c. :call OpenCodex(1)<cr>
+noremap <silent> c. :call OpenCursor()<cr>
+" noremap <silent> c. :call OpenCodex()<cr>
+" xnoremap <silent> c. :call OpenCodex(1)<cr>
 
 "#############################
 "### General configuration ###
@@ -814,6 +815,7 @@ let g:neomake_javascript_enabled_makers = []
 let g:neomake_html_enabled_makers = []
 let g:neomake_markdown_enabled_makers = []
 let g:neomake_sh_enabled_makers = ['sh']
+let g:neomake_yaml_enabled_makers = []
 let g:neomake_zsh_enabled_makers = ['zsh']
 let g:neomake_ruby_mri_maker = {
   \ 'exe': 'ruby',
@@ -2782,26 +2784,26 @@ function! WriteDownloads(filename)
   exe 'w! ~/Downloads/' . filename
 endfunction
 
+" function! OpenVisibleBuffersInCursor()
+"   let file_paths = []
+"   for tabnum in range(tabpagenr('$'))
+"     for bufnum in tabpagebuflist(tabnum + 1)
+"       let file_path = expand('#'.bufnum.':p')
+"       if filereadable(file_path)
+"         call add(file_paths, shellescape(file_path))
+"       endif
+"     endfor
+"   endfor
+"   call insert(file_paths, '-g ' . expand('%:p') . ':' . line('.'))
+"   call system('cursor $(pwd) ' . join(file_paths, ' '))
+" endfunction
+
 function! OpenCursor()
   let cmd = 'cursor $(pwd)'
   if &modifiable
     let cmd .= ' -g ' . expand('%:p') . ':' . line('.')
   endif
   call system(cmd)
-endfunction
-
-function! OpenVisibleBuffersInCursor()
-  let file_paths = []
-  for tabnum in range(tabpagenr('$'))
-    for bufnum in tabpagebuflist(tabnum + 1)
-      let file_path = expand('#'.bufnum.':p')
-      if filereadable(file_path)
-        call add(file_paths, shellescape(file_path))
-      endif
-    endfor
-  endfor
-  call insert(file_paths, '-g ' . expand('%:p') . ':' . line('.'))
-  call system('cursor $(pwd) ' . join(file_paths, ' '))
 endfunction
 
 function! OpenCodex(...) range

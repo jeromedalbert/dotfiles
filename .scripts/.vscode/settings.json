@@ -46,5 +46,6 @@
     "chat.editor.fontSize": 14,
     "chat.fontSize": 14,
     "claudeCode.focusView": false,
-    "claudeCode.hideOnboarding": true
+    "claudeCode.hideOnboarding": true,
+    "chatgpt.reviewDelivery": "inline"
 }
