@@ -526,9 +526,8 @@ noremap <leader>rxcM :call CreateRubyMethod(1, 1)<cr>
 
 noremap <silent> <cr> :call ReplayLastMacro()<cr>
 
-noremap <silent> cu. :call OpenCursor()<cr>
-noremap <silent> <leader>C :call OpenVisibleBuffersInCursor()<cr>
-noremap <silent> c. :call OpenCursor()<cr>
+noremap <silent> c. :call OpenGrokBuild()<cr>
+noremap <silent> g. :call OpenGrokBuild()<cr>
 " noremap <silent> c. :call OpenCodex()<cr>
 " xnoremap <silent> c. :call OpenCodex(1)<cr>
 
@@ -2784,22 +2783,8 @@ function! WriteDownloads(filename)
   exe 'w! ~/Downloads/' . filename
 endfunction
 
-" function! OpenVisibleBuffersInCursor()
-"   let file_paths = []
-"   for tabnum in range(tabpagenr('$'))
-"     for bufnum in tabpagebuflist(tabnum + 1)
-"       let file_path = expand('#'.bufnum.':p')
-"       if filereadable(file_path)
-"         call add(file_paths, shellescape(file_path))
-"       endif
-"     endfor
-"   endfor
-"   call insert(file_paths, '-g ' . expand('%:p') . ':' . line('.'))
-"   call system('cursor $(pwd) ' . join(file_paths, ' '))
-" endfunction
-
-function! OpenCursor()
-  let cmd = 'cursor $(pwd)'
+function! OpenGrokBuild()
+  let cmd = 'grok $(pwd)'
   if &modifiable
     let cmd .= ' -g ' . expand('%:p') . ':' . line('.')
   endif
