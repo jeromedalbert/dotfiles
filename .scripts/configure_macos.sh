@@ -134,6 +134,10 @@ defaults write com.apple.Siri StatusMenuVisible -int 0
 # Hide Spotlight
 defaults -currentHost write com.apple.Spotlight MenuItemHidden -int 1
 
+# Hide "System & App Protection Override" live activity indicator
+defaults write com.apple.liveactivitiesd AppAuthorizationRecords -dict-add com.apple.accessibility.AXVisualSupportAgent -int 0
+defaults -currentHost write com.apple.accessibility.AXVisualSupportAgent "NSStatusItem VisibleCC Item-0" -bool false
+
 ###############
 ### Desktop ###
 ###############
