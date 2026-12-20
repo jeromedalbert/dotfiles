@@ -1,0 +1,163 @@
+#!/usr/bin/python3
+"""Reuse a running Neovim, or start one in a new tmux window."""
+
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+TMUX = "/opt/homebrew/bin/tmux"
+NVIM = "/opt/homebrew/bin/nvim"
+
+
+def run(*args, timeout=3):
+    return subprocess.check_output(args, text=True, stderr=subprocess.PIPE, timeout=timeout).strip()
+
+
+def tmux(*args):
+    return run(TMUX, *args)
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
+def vim_string(value):
+    return "'" + value.replace("'", "''") + "'"
+
+
+def is_within(path, directory):
+    return os.path.commonpath((str(path), str(directory))) == str(directory)
+
+
+def panes():
+    rows = tmux("list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{pane_current_path}\t#{pane_pid}\t#{window_active}\t#{pane_active}")
+    result = []
+    for row in rows.splitlines():
+        pane_id, session, cwd, pid, window_active, pane_active = row.split("\t")
+        result.append(dict(id=pane_id, session=session, cwd=os.path.realpath(cwd),
+                           pid=int(pid), window_active=window_active == "1",
+                           pane_active=pane_active == "1"))
+    return result
+
+
+def parent_map():
+    rows = run("/bin/ps", "-axo", "pid=,ppid=")
+    return {int(pid): int(ppid) for pid, ppid in (row.split() for row in rows.splitlines())}
+
+
+def pane_for_pid(pid, all_panes, parents):
+    by_pid = {pane["pid"]: pane for pane in all_panes}
+    seen = set()
+    while pid and pid not in seen:
+        if pid in by_pid:
+            return by_pid[pid]
+        seen.add(pid)
+        pid = parents.get(pid)
+    return None
+
+
+def servers(all_panes, parents):
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or
+                   (Path(tempfile.gettempdir()) / ("nvim." + getpass.getuser())))
+    result = []
+    for socket in runtime.glob("*/nvim.*.*"):
+        match = re.fullmatch(r"nvim\.(\d+)\.\d+", socket.name)
+        if not match or not socket.is_socket():
+            continue
+        try:
+            cwd = os.path.realpath(run(NVIM, "--server", str(socket), "--remote-expr", "getcwd()", timeout=1))
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            continue
+        pane = pane_for_pid(int(match.group(1)), all_panes, parents)
+        result.append(dict(socket=socket, cwd=cwd, pane=pane))
+    return result
+
+
+def focus_iterm(pane, activation):
+    try:
+        activation.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+    target_tty = ""
+    if pane:
+        for row in tmux("list-clients", "-F", "#{client_session}\t#{client_tty}").splitlines():
+            session, tty = row.split("\t", 1)
+            if session == pane["session"]:
+                target_tty = tty
+                break
+    script = Path(__file__).with_name("focus-iterm.applescript")
+    run("/usr/bin/osascript", str(script), target_tty, timeout=5)
+
+
+def open_remote(server, path, line, column, activation):
+    expression = "execute('tabedit ' . fnameescape(" + vim_string(str(path)) + "))"
+    if line:
+        expression = "[" + expression + f", cursor({line}, {column})]"
+    run(NVIM, "--server", str(server["socket"]), "--remote-expr", expression)
+    pane = server["pane"]
+    if pane:
+        tmux("select-window", "-t", pane["id"])
+        tmux("select-pane", "-t", pane["id"])
+    focus_iterm(pane, activation)
+    print(f"Opened {path} in running Neovim at {server['socket']}")
+
+
+def open_tmux_window(path, line, all_panes, attached, activation):
+    candidates = [p for p in all_panes if p["session"] in attached]
+    if not candidates:
+        fail("No attached tmux session is available")
+    pane = max(candidates, key=lambda p: (is_within(path, p["cwd"]), len(p["cwd"]) if is_within(path, p["cwd"]) else 0,
+                                          p["window_active"], p["pane_active"]))
+    command = [NVIM]
+    if line:
+        command.append("+" + str(line))
+    command.extend(("--", str(path)))
+    shell_command = "exec " + shlex.join(command)
+    window_id = tmux("new-window", "-P", "-F", "#{window_id}", "-t", pane["session"],
+                     "-c", str(path.parent), shell_command)
+    tmux("select-window", "-t", window_id)
+    focus_iterm(pane, activation)
+    print(f"Opened {path} in new tmux window {window_id}")
+
+
+try:
+    payload = json.loads(sys.argv[1])
+    path = Path(payload["path"]).expanduser().resolve(strict=True)
+    if not path.is_file():
+        fail(f"Not a file: {path}")
+    location = payload.get("location") or {}
+    line = max(1, int(location["line"])) if location.get("line") else None
+    column = max(1, int(location.get("column") or 1))
+    activation = None
+    if "--dry-run" not in sys.argv:
+        activation = subprocess.Popen(["/usr/bin/open", "-b", "com.googlecode.iterm2"],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        all_panes = panes()
+        attached = set(tmux("list-clients", "-F", "#{client_session}").splitlines())
+    except (OSError, subprocess.CalledProcessError):
+        all_panes, attached = [], set()
+    available = servers(all_panes, parent_map())
+    if available:
+        best = max(available, key=lambda s: (is_within(path, s["cwd"]),
+              len(s["cwd"]) if is_within(path, s["cwd"]) else 0,
+              s["pane"] is not None and s["pane"]["session"] in attached,
+              bool(s["pane"] and s["pane"]["window_active"]),
+              bool(s["pane"] and s["pane"]["pane_active"])))
+        if "--dry-run" in sys.argv:
+            print(f"Reuse Neovim at {best['socket']}, pane {best['pane']['id'] if best['pane'] else 'unknown'}")
+        else:
+            open_remote(best, path, line, column, activation)
+    elif "--dry-run" in sys.argv:
+        print("Create a new tmux window")
+    else:
+        open_tmux_window(path, line, all_panes, attached, activation)
+except (IndexError, KeyError, ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+    fail(f"Could not open file in Neovim: {error}")

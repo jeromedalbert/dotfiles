@@ -15,6 +15,9 @@
 .bundle/*
 !.bundle/config
 
+.codex/*
+!.codex/custom-file-handlers
+
 .config/*
 !.config/karabiner
 .config/karabiner/automatic_backups
