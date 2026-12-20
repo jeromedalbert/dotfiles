@@ -63,7 +63,7 @@ def pane_for_pid(pid, all_panes, parents):
     return None
 
 
-def servers(all_panes, parents):
+def servers(all_panes, parents, path):
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or
                    (Path(tempfile.gettempdir()) / ("nvim." + getpass.getuser())))
     result = []
@@ -72,11 +72,13 @@ def servers(all_panes, parents):
         if not match or not socket.is_socket():
             continue
         try:
-            cwd = os.path.realpath(run(NVIM, "--server", str(socket), "--remote-expr", "getcwd()", timeout=1))
+            expression = "json_encode([getcwd(), bufloaded(" + vim_string(str(path)) + ")])"
+            cwd, loaded = json.loads(run(NVIM, "--server", str(socket), "--remote-expr", expression, timeout=1))
+            cwd = os.path.realpath(cwd)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             continue
         pane = pane_for_pid(int(match.group(1)), all_panes, parents)
-        result.append(dict(socket=socket, cwd=cwd, pane=pane))
+        result.append(dict(socket=socket, cwd=cwd, pane=pane, has_buffer=bool(loaded)))
     return result
 
 
@@ -97,16 +99,17 @@ def focus_iterm(pane, activation):
 
 
 def open_remote(server, path, line, column, activation):
-    expression = "execute('tabedit ' . fnameescape(" + vim_string(str(path)) + "))"
-    if line:
-        expression = "[" + expression + f", cursor({line}, {column})]"
-    run(NVIM, "--server", str(server["socket"]), "--remote-expr", expression)
+    helper = Path(__file__).with_name("open-file.lua")
+    arguments = "{'script': " + vim_string(str(helper)) + ", 'path': " + vim_string(str(path))
+    arguments += f", 'line': {line or 0}, 'column': {column}}}"
+    expression = "luaeval('dofile(_A.script).open(_A)', " + arguments + ")"
+    result = run(NVIM, "--server", str(server["socket"]), "--remote-expr", expression)
     pane = server["pane"]
     if pane:
         tmux("select-window", "-t", pane["id"])
         tmux("select-pane", "-t", pane["id"])
     focus_iterm(pane, activation)
-    print(f"Opened {path} in running Neovim at {server['socket']}")
+    print(f"{result}: {path} in running Neovim at {server['socket']}")
 
 
 def open_tmux_window(path, line, all_panes, attached, activation):
@@ -144,9 +147,9 @@ try:
         attached = set(tmux("list-clients", "-F", "#{client_session}").splitlines())
     except (OSError, subprocess.CalledProcessError):
         all_panes, attached = [], set()
-    available = servers(all_panes, parent_map())
+    available = servers(all_panes, parent_map(), path)
     if available:
-        best = max(available, key=lambda s: (is_within(path, s["cwd"]),
+        best = max(available, key=lambda s: (s["has_buffer"], is_within(path, s["cwd"]),
               len(s["cwd"]) if is_within(path, s["cwd"]) else 0,
               s["pane"] is not None and s["pane"]["session"] in attached,
               bool(s["pane"] and s["pane"]["window_active"]),
